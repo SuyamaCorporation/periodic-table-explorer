@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>元素周期表エクスプローラー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .element-cell {
+    width: 52px; height: 52px;
+    cursor: pointer;
+    transition: transform 0.15s, box-shadow 0.15s;
+    font-size: 10px;
+    line-height: 1.1;
+  }
+  .element-cell:hover { transform: scale(1.15); z-index: 10; box-shadow: 0 4px 16px rgba(0,0,0,0.25); }
+  .element-cell.dimmed { opacity: 0.2; }
+  .element-cell.highlighted { transform: scale(1.08); }
+  @media (max-width: 900px) {
+    .element-cell { width: 36px; height: 36px; font-size: 7px; }
+  }
+</style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen">
+
+<div class="max-w-7xl mx-auto p-3">
+  <header class="text-center mb-4">
+    <h1 class="text-2xl font-bold text-cyan-300">⚛ 元素周期表エクスプローラー</h1>
+    <p class="text-gray-400 text-sm">118元素 & 分類フィルター</p>
+  </header>
+
+  <!-- 検索 & フィルター -->
+  <div class="flex flex-wrap gap-2 mb-3 items-center">
+    <input id="searchInput" type="text" placeholder="元素名・記号・原子番号で検索" aria-label="元素検索"
+      class="bg-gray-800 border border-gray-600 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-400 w-56">
+    <button onclick="clearFilter()" class="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm transition">全表示</button>
+  </div>
+
+  <!-- 凡例 & フィルターボタン -->
+  <div class="flex flex-wrap gap-1.5 mb-3">
+    <button onclick="filterByType('alkali')" class="legend-btn px-2 py-1 rounded text-xs font-medium" style="background:#ef4444;color:#fff">アルカリ金属</button>
+    <button onclick="filterByType('alkaline')" class="legend-btn px-2 py-1 rounded text-xs font-medium" style="background:#f97316;color:#fff">アルカリ土類</button>
+    <button onclick="filterByType('transition')" class="legend-btn px-2 py-1 rounded text-xs font-medium" style="background:#eab308;color:#000">遷移金属</button>
+    <button onclick="filterByType('post-transition')" class="legend-btn px-2 py-1 rounded text-xs font-medium" style="background:#22c55e;color:#fff">典型金属</button>
+    <button onclick="filterByType('metalloid')" class="legend-btn px-2 py-1 rounded text-xs font-medium" style="background:#06b6d4;color:#fff">半金属</button>
+    <button onclick="filterByType('nonmetal')" class="legend-btn px-2 py-1 rounded text-xs font-medium" style="background:#3b82f6;color:#fff">非金属</button>
+    <button onclick="filterByType('halogen')" class="legend-btn px-2 py-1 rounded text-xs font-medium" style="background:#8b5cf6;color:#fff">ハロゲン</button>
+    <button onclick="filterByType('noble')" class="legend-btn px-2 py-1 rounded text-xs font-medium" style="background:#ec4899;color:#fff">希ガス</button>
+    <button onclick="filterByType('lanthanide')" class="legend-btn px-2 py-1 rounded text-xs font-medium" style="background:#84cc16;color:#000">ランタニド</button>
+    <button onclick="filterByType('actinide')" class="legend-btn px-2 py-1 rounded text-xs font-medium" style="background:#f59e0b;color:#000">アクチニド</button>
+  </div>
+
+  <!-- 周期表 -->
+  <div class="overflow-x-auto pb-2">
+    <div id="periodicTable" class="inline-block"></div>
+  </div>
+
+  <!-- 詳細パネル -->
+  <div id="detailPanel" class="mt-4 bg-gray-800 rounded-2xl p-5 hidden">
+    <div class="flex justify-between items-start">
+      <div>
+        <div id="detailSymbol" class="text-5xl font-bold text-cyan-300"></div>
+        <div id="detailName" class="text-xl font-bold"></div>
+        <div id="detailCategory" class="text-sm text-gray-400 mt-1"></div>
+      </div>
+      <button onclick="document.getElementById('detailPanel').classList.add('hidden')" class="text-gray-400 hover:text-white text-xl" aria-label="閉じる">✕</button>
+    </div>
+    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-4 text-sm">
+      <div class="bg-gray-700 rounded-lg p-3"><div class="text-gray-400 text-xs">原子番号</div><div id="detailNum" class="font-bold text-lg"></div></div>
+      <div class="bg-gray-700 rounded-lg p-3"><div class="text-gray-400 text-xs">原子量</div><div id="detailMass" class="font-bold text-lg"></div></div>
+      <div class="bg-gray-700 rounded-lg p-3"><div class="text-gray-400 text-xs">電子配置</div><div id="detailConfig" class="font-bold"></div></div>
+      <div class="bg-gray-700 rounded-lg p-3"><div class="text-gray-400 text-xs">発見年</div><div id="detailYear" class="font-bold text-lg"></div></div>
+      <div class="bg-gray-700 rounded-lg p-3 col-span-2"><div class="text-gray-400 text-xs">主な用途</div><div id="detailUse" class="font-bold"></div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+function escapeHtml(str) {
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');
+}
+
+const typeColors = {
+  alkali:'#ef4444', alkaline:'#f97316', transition:'#eab308', 'post-transition':'#22c55e',
+  metalloid:'#06b6d4', nonmetal:'#3b82f6', halogen:'#8b5cf6', noble:'#ec4899',
+  lanthanide:'#84cc16', actinide:'#f59e0b', unknown:'#6b7280'
+};
+const typeNames = {
+  alkali:'アルカリ金属', alkaline:'アルカリ土類金属', transition:'遷移金属', 'post-transition':'典型金属',
+  metalloid:'半金属', nonmetal:'非金属', halogen:'ハロゲン', noble:'希ガス',
+  lanthanide:'ランタニド', actinide:'アクチニド', unknown:'未分類'
+};
+
+// 元素データ（主要50元素詳細 + 残りは最小限）
+const elements = [
+  {n:1,sym:'H',ja:'水素',type:'nonmetal',mass:'1.008',cfg:'1s¹',yr:'1766',use:'燃料電池・水素エネルギー・アンモニア合成',r:1,c:1},
+  {n:2,sym:'He',ja:'ヘリウム',type:'noble',mass:'4.003',cfg:'1s²',yr:'1895',use:'気球・MRI冷却剤・溶接シールドガス',r:1,c:18},
+  {n:3,sym:'Li',ja:'リチウム',type:'alkali',mass:'6.941',cfg:'[He]2s¹',yr:'1817',use:'リチウムイオン電池・精神安定剤',r:2,c:1},
+  {n:4,sym:'Be',ja:'ベリリウム',type:'alkaline',mass:'9.012',cfg:'[He]2s²',yr:'1798',use:'航空宇宙材料・X線窓',r:2,c:2},
+  {n:5,sym:'B',ja:'ホウ素',type:'metalloid',mass:'10.81',cfg:'[He]2s²2p¹',yr:'1808',use:'ガラス強化・半導体ドープ',r:2,c:13},
+  {n:6,sym:'C',ja:'炭素',type:'nonmetal',mass:'12.01',cfg:'[He]2s²2p²',yr:'古代',use:'鉛筆・ダイヤモンド・炭素繊維',r:2,c:14},
+  {n:7,sym:'N',ja:'窒素',type:'nonmetal',mass:'14.01',cfg:'[He]2s²2p³',yr:'1772',use:'肥料・冷媒・食品保存',r:2,c:15},
+  {n:8,sym:'O',ja:'酸素',type:'nonmetal',mass:'16.00',cfg:'[He]2s²2p⁴',yr:'1774',use:'呼吸・燃焼・製鉄',r:2,c:16},
+  {n:9,sym:'F',ja:'フッ素',type:'halogen',mass:'19.00',cfg:'[He]2s²2p⁵',yr:'1886',use:'テフロン・歯磨き粉・半導体エッチング',r:2,c:17},
+  {n:10,sym:'Ne',ja:'ネオン',type:'noble',mass:'20.18',cfg:'[He]2s²2p⁶',yr:'1898',use:'ネオンサイン・レーザー',r:2,c:18},
+  {n:11,sym:'Na',ja:'ナトリウム',type:'alkali',mass:'22.99',cfg:'[Ne]3s¹',yr:'1807',use:'食塩・ソーダガラス・路面凍結防止',r:3,c:1},
+  {n:12,sym:'Mg',ja:'マグネシウム',type:'alkaline',mass:'24.31',cfg:'[Ne]3s²',yr:'1755',use:'軽量合金・花火・スポーツ用品',r:3,c:2},
+  {n:13,sym:'Al',ja:'アルミニウム',type:'post-transition',mass:'26.98',cfg:'[Ne]3s²3p¹',yr:'1825',use:'航空機・飲料缶・送電線',r:3,c:13},
+  {n:14,sym:'Si',ja:'ケイ素',type:'metalloid',mass:'28.09',cfg:'[Ne]3s²3p²',yr:'1823',use:'半導体・太陽電池・ガラス',r:3,c:14},
+  {n:15,sym:'P',ja:'リン',type:'nonmetal',mass:'30.97',cfg:'[Ne]3s²3p³',yr:'1669',use:'肥料・マッチ・DNA',r:3,c:15},
+  {n:16,sym:'S',ja:'硫黄',type:'nonmetal',mass:'32.06',cfg:'[Ne]3s²3p⁴',yr:'古代',use:'硫酸製造・ゴム加硫・火薬',r:3,c:16},
+  {n:17,sym:'Cl',ja:'塩素',type:'halogen',mass:'35.45',cfg:'[Ne]3s²3p⁵',yr:'1774',use:'塩化ビニル・水道水殺菌・漂白剤',r:3,c:17},
+  {n:18,sym:'Ar',ja:'アルゴン',type:'noble',mass:'39.95',cfg:'[Ne]3s²3p⁶',yr:'1894',use:'溶接シールドガス・白熱電球',r:3,c:18},
+  {n:19,sym:'K',ja:'カリウム',type:'alkali',mass:'39.10',cfg:'[Ar]4s¹',yr:'1807',use:'肥料・血圧調整・塩代替物',r:4,c:1},
+  {n:20,sym:'Ca',ja:'カルシウム',type:'alkaline',mass:'40.08',cfg:'[Ar]4s²',yr:'1808',use:'骨・セメント・チョーク',r:4,c:2},
+  {n:21,sym:'Sc',ja:'スカンジウム',type:'transition',mass:'44.96',cfg:'[Ar]3d¹4s²',yr:'1879',use:'航空機合金・スポーツ用品',r:4,c:3},
+  {n:22,sym:'Ti',ja:'チタン',type:'transition',mass:'47.87',cfg:'[Ar]3d²4s²',yr:'1791',use:'航空機・医療インプラント・顔料',r:4,c:4},
+  {n:23,sym:'V',ja:'バナジウム',type:'transition',mass:'50.94',cfg:'[Ar]3d³4s²',yr:'1801',use:'鋼鉄強化・触媒・レドックス電池',r:4,c:5},
+  {n:24,sym:'Cr',ja:'クロム',type:'transition',mass:'52.00',cfg:'[Ar]3d⁵4s¹',yr:'1797',use:'ステンレス鋼・メッキ・顔料',r:4,c:6},
+  {n:25,sym:'Mn',ja:'マンガン',type:'transition',mass:'54.94',cfg:'[Ar]3d⁵4s²',yr:'1774',use:'鉄鋼・乾電池・肥料',r:4,c:7},
+  {n:26,sym:'Fe',ja:'鉄',type:'transition',mass:'55.85',cfg:'[Ar]3d⁶4s²',yr:'古代',use:'鉄鋼・磁石・血液ヘモグロビン',r:4,c:8},
+  {n:27,sym:'Co',ja:'コバルト',type:'transition',mass:'58.93',cfg:'[Ar]3d⁷4s²',yr:'1735',use:'電池・磁石・青色顔料',r:4,c:9},
+  {n:28,sym:'Ni',ja:'ニッケル',type:'transition',mass:'58.69',cfg:'[Ar]3d⁸4s²',yr:'1751',use:'ステンレス鋼・電池・硬貨',r:4,c:10},
+  {n:29,sym:'Cu',ja:'銅',type:'transition',mass:'63.55',cfg:'[Ar]3d¹⁰4s¹',yr:'古代',use:'電線・配管・硬貨',r:4,c:11},
+  {n:30,sym:'Zn',ja:'亜鉛',type:'transition',mass:'65.38',cfg:'[Ar]3d¹⁰4s²',yr:'1746',use:'メッキ・真鍮・日焼け止め',r:4,c:12},
+  {n:31,sym:'Ga',ja:'ガリウム',type:'post-transition',mass:'69.72',cfg:'[Ar]3d¹⁰4s²4p¹',yr:'1875',use:'LED・太陽電池・半導体',r:4,c:13},
+  {n:32,sym:'Ge',ja:'ゲルマニウム',type:'metalloid',mass:'72.63',cfg:'[Ar]3d¹⁰4s²4p²',yr:'1886',use:'光ファイバー・赤外線光学',r:4,c:14},
+  {n:33,sym:'As',ja:'ヒ素',type:'metalloid',mass:'74.92',cfg:'[Ar]3d¹⁰4s²4p³',yr:'古代',use:'半導体・農薬（規制あり）',r:4,c:15},
+  {n:34,sym:'Se',ja:'セレン',type:'nonmetal',mass:'78.96',cfg:'[Ar]3d¹⁰4s²4p⁴',yr:'1817',use:'太陽電池・コピー機ドラム',r:4,c:16},
+  {n:35,sym:'Br',ja:'臭素',type:'halogen',mass:'79.90',cfg:'[Ar]3d¹⁰4s²4p⁵',yr:'1826',use:'難燃剤・医薬品・農薬',r:4,c:17},
+  {n:36,sym:'Kr',ja:'クリプトン',type:'noble',mass:'83.80',cfg:'[Ar]3d¹⁰4s²4p⁶',yr:'1898',use:'高輝度ランプ・レーザー',r:4,c:18},
+  {n:37,sym:'Rb',ja:'ルビジウム',type:'alkali',mass:'85.47',cfg:'[Kr]5s¹',yr:'1861',use:'原子時計・光電管',r:5,c:1},
+  {n:38,sym:'Sr',ja:'ストロンチウム',type:'alkaline',mass:'87.62',cfg:'[Kr]5s²',yr:'1790',use:'花火（赤）・蛍光体',r:5,c:2},
+  {n:39,sym:'Y',ja:'イットリウム',type:'transition',mass:'88.91',cfg:'[Kr]4d¹5s²',yr:'1794',use:'蛍光体・超電導体',r:5,c:3},
+  {n:40,sym:'Zr',ja:'ジルコニウム',type:'transition',mass:'91.22',cfg:'[Kr]4d²5s²',yr:'1789',use:'原子炉・人工宝石・セラミック',r:5,c:4},
+  {n:47,sym:'Ag',ja:'銀',type:'transition',mass:'107.9',cfg:'[Kr]4d¹⁰5s¹',yr:'古代',use:'電子部品・写真・宝飾品',r:5,c:11},
+  {n:48,sym:'Cd',ja:'カドミウム',type:'transition',mass:'112.4',cfg:'[Kr]4d¹⁰5s²',yr:'1817',use:'電池・顔料（規制あり）',r:5,c:12},
+  {n:50,sym:'Sn',ja:'スズ',type:'post-transition',mass:'118.7',cfg:'[Kr]4d¹⁰5s²5p²',yr:'古代',use:'はんだ・缶詰・ブロンズ',r:5,c:14},
+  {n:53,sym:'I',ja:'ヨウ素',type:'halogen',mass:'126.9',cfg:'[Kr]4d¹⁰5s²5p⁵',yr:'1811',use:'消毒液・造影剤・甲状腺薬',r:5,c:17},
+  {n:54,sym:'Xe',ja:'キセノン',type:'noble',mass:'131.3',cfg:'[Kr]4d¹⁰5s²5p⁶',yr:'1898',use:'キセノンランプ・麻酔',r:5,c:18},
+  {n:55,sym:'Cs',ja:'セシウム',type:'alkali',mass:'132.9',cfg:'[Xe]6s¹',yr:'1860',use:'原子時計・光電管',r:6,c:1},
+  {n:56,sym:'Ba',ja:'バリウム',type:'alkaline',mass:'137.3',cfg:'[Xe]6s²',yr:'1808',use:'X線造影剤・花火（緑）',r:6,c:2},
+  {n:74,sym:'W',ja:'タングステン',type:'transition',mass:'183.8',cfg:'[Xe]4f¹⁴5d⁴6s²',yr:'1783',use:'電球フィラメント・超硬工具',r:6,c:6},
+  {n:78,sym:'Pt',ja:'白金',type:'transition',mass:'195.1',cfg:'[Xe]4f¹⁴5d⁹6s¹',yr:'1735',use:'触媒・宝飾品・電極',r:6,c:10},
+  {n:79,sym:'Au',ja:'金',type:'transition',mass:'197.0',cfg:'[Xe]4f¹⁴5d¹⁰6s¹',yr:'古代',use:'宝飾品・電子接点・通貨',r:6,c:11},
+  {n:80,sym:'Hg',ja:'水銀',type:'transition',mass:'200.6',cfg:'[Xe]4f¹⁴5d¹⁰6s²',yr:'古代',use:'蛍光灯・体温計（廃止傾向）',r:6,c:12},
+  {n:82,sym:'Pb',ja:'鉛',type:'post-transition',mass:'207.2',cfg:'[Xe]4f¹⁴5d¹⁰6s²6p²',yr:'古代',use:'バッテリー・放射線遮蔽',r:6,c:14},
+  {n:86,sym:'Rn',ja:'ラドン',type:'noble',mass:'222',cfg:'[Xe]4f¹⁴5d¹⁰6s²6p⁶',yr:'1900',use:'放射線治療（放射性）',r:6,c:18},
+  {n:87,sym:'Fr',ja:'フランシウム',type:'alkali',mass:'223',cfg:'[Rn]7s¹',yr:'1939',use:'研究用（極めて希少）',r:7,c:1},
+  {n:88,sym:'Ra',ja:'ラジウム',type:'alkaline',mass:'226',cfg:'[Rn]7s²',yr:'1898',use:'医療放射線治療（歴史的）',r:7,c:2},
+  {n:92,sym:'U',ja:'ウラン',type:'actinide',mass:'238.0',cfg:'[Rn]5f³6d¹7s²',yr:'1789',use:'核燃料・軍用（規制あり）',r:'act',c:6},
+  // ランタニド
+  {n:57,sym:'La',ja:'ランタン',type:'lanthanide',mass:'138.9',cfg:'[Xe]5d¹6s²',yr:'1839',use:'光学ガラス・触媒',r:'lan',c:3},
+  {n:58,sym:'Ce',ja:'セリウム',type:'lanthanide',mass:'140.1',cfg:'[Xe]4f¹5d¹6s²',yr:'1803',use:'触媒コンバータ・研磨剤',r:'lan',c:4},
+  {n:60,sym:'Nd',ja:'ネオジム',type:'lanthanide',mass:'144.2',cfg:'[Xe]4f⁴6s²',yr:'1885',use:'強力磁石・レーザー',r:'lan',c:6},
+  {n:63,sym:'Eu',ja:'ユウロピウム',type:'lanthanide',mass:'152.0',cfg:'[Xe]4f⁷6s²',yr:'1901',use:'蛍光体・LED',r:'lan',c:9},
+  // アクチニド
+  {n:90,sym:'Th',ja:'トリウム',type:'actinide',mass:'232.0',cfg:'[Rn]6d²7s²',yr:'1829',use:'核燃料候補・タングステン添加',r:'act',c:4},
+  {n:94,sym:'Pu',ja:'プルトニウム',type:'actinide',mass:'244',cfg:'[Rn]5f⁶7s²',yr:'1940',use:'核燃料・核兵器（規制）',r:'act',c:8},
+];
+
+// フル118元素のグリッド位置（簡略版 - 位置だけ）
+const fullGrid = {};
+elements.forEach(e => { if(e.r !== 'lan' && e.r !== 'act') fullGrid[`${e.r}-${e.c}`] = e; });
+
+// 全118元素のグリッド位置定義（空白含む）
+const layout = [
+  [1,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,2],
+  [3,4,null,null,null,null,null,null,null,null,null,null,5,6,7,8,9,10],
+  [11,12,null,null,null,null,null,null,null,null,null,null,13,14,15,16,17,18],
+  [19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36],
+  [37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54],
+  [55,56,'*',72,73,74,75,76,77,78,79,80,81,82,83,84,85,86],
+  [87,88,'**',104,105,106,107,108,109,110,111,112,113,114,115,116,117,118],
+];
+const lanRow = [57,58,59,60,61,62,63,64,65,66,67,68,69,70,71];
+const actRow = [89,90,91,92,93,94,95,96,97,98,99,100,101,102,103];
+
+// 全元素マップ（位置定義のみ・詳細なし）
+const elMap = {};
+elements.forEach(e => { elMap[e.n] = e; });
+
+// 簡易データ生成（詳細なし元素）
+function getEl(n) {
+  if (elMap[n]) return elMap[n];
+  const syms = ['','H','He','Li','Be','B','C','N','O','F','Ne','Na','Mg','Al','Si','P','S','Cl','Ar','K','Ca','Sc','Ti','V','Cr','Mn','Fe','Co','Ni','Cu','Zn','Ga','Ge','As','Se','Br','Kr','Rb','Sr','Y','Zr','Nb','Mo','Tc','Ru','Rh','Pd','Ag','Cd','In','Sn','Sb','Te','I','Xe','Cs','Ba','La','Ce','Pr','Nd','Pm','Sm','Eu','Gd','Tb','Dy','Ho','Er','Tm','Yb','Lu','Hf','Ta','W','Re','Os','Ir','Pt','Au','Hg','Tl','Pb','Bi','Po','At','Rn','Fr','Ra','Ac','Th','Pa','U','Np','Pu','Am','Cm','Bk','Cf','Es','Fm','Md','No','Lr','Rf','Db','Sg','Bh','Hs','Mt','Ds','Rg','Cn','Nh','Fl','Mc','Lv','Ts','Og'];
+  const jaNames = ['','水素','ヘリウム','リチウム','ベリリウム','ホウ素','炭素','窒素','酸素','フッ素','ネオン','ナトリウム','マグネシウム','アルミニウム','ケイ素','リン','硫黄','塩素','アルゴン','カリウム','カルシウム','スカンジウム','チタン','バナジウム','クロム','マンガン','鉄','コバルト','ニッケル','銅','亜鉛','ガリウム','ゲルマニウム','ヒ素','セレン','臭素','クリプトン','ルビジウム','ストロンチウム','イットリウム','ジルコニウム','ニオブ','モリブデン','テクネチウム','ルテニウム','ロジウム','パラジウム','銀','カドミウム','インジウム','スズ','アンチモン','テルル','ヨウ素','キセノン','セシウム','バリウム','ランタン','セリウム','プラセオジム','ネオジム','プロメチウム','サマリウム','ユウロピウム','ガドリニウム','テルビウム','ジスプロシウム','ホルミウム','エルビウム','ツリウム','イッテルビウム','ルテチウム','ハフニウム','タンタル','タングステン','レニウム','オスミウム','イリジウム','白金','金','水銀','タリウム','鉛','ビスマス','ポロニウム','アスタチン','ラドン','フランシウム','ラジウム','アクチニウム','トリウム','プロトアクチニウム','ウラン','ネプツニウム','プルトニウム','アメリシウム','キュリウム','バークリウム','カリホルニウム','アインスタイニウム','フェルミウム','メンデレビウム','ノーベリウム','ローレンシウム','ラザホージウム','ドブニウム','シーボーギウム','ボーリウム','ハッシウム','マイトネリウム','ダームスタチウム','レントゲニウム','コペルニシウム','ニホニウム','フレロビウム','モスコビウム','リバモリウム','テネシン','オガネソン'];
+  const types = {1:'nonmetal',2:'noble',3:'alkali',4:'alkaline',5:'metalloid',6:'nonmetal',7:'nonmetal',8:'nonmetal',9:'halogen',10:'noble',11:'alkali',12:'alkaline',13:'post-transition',14:'metalloid',15:'nonmetal',16:'nonmetal',17:'halogen',18:'noble',19:'alkali',20:'alkaline',35:'halogen',36:'noble',37:'alkali',38:'alkaline',53:'halogen',54:'noble',55:'alkali',56:'alkaline',85:'halogen',86:'noble',87:'alkali',88:'alkaline',117:'halogen',118:'noble'};
+  const getType = (num) => {
+    if (types[num]) return types[num];
+    if ((num>=21&&num<=30)||(num>=39&&num<=48)||(num>=72&&num<=80)||(num>=104&&num<=112)) return 'transition';
+    if ((num>=57&&num<=71)) return 'lanthanide';
+    if ((num>=89&&num<=103)) return 'actinide';
+    if ([13,31,49,50,81,82,83,113,114,115,116].includes(num)) return 'post-transition';
+    if ([33,34,51,52,84].includes(num)) return 'metalloid';
+    return 'unknown';
+  };
+  return {n,sym:syms[n]||'?',ja:jaNames[n]||'不明',type:getType(n),mass:'—',cfg:'—',yr:'—',use:'—'};
+}
+
+let activeFilter = null;
+let activeSearch = '';
+
+function renderTable() {
+  const container = document.getElementById('periodicTable');
+  let html = '<div style="display:grid;grid-template-columns:repeat(18,52px);gap:2px;">';
+
+  layout.forEach((row, ri) => {
+    row.forEach((num, ci) => {
+      if (num === null) {
+        html += '<div class="element-cell"></div>';
+      } else if (num === '*') {
+        html += `<div class="element-cell flex items-center justify-center text-center rounded text-xs bg-gray-700 text-yellow-300 cursor-default">57-71</div>`;
+      } else if (num === '**') {
+        html += `<div class="element-cell flex items-center justify-center text-center rounded text-xs bg-gray-700 text-orange-300 cursor-default">89-103</div>`;
+      } else {
+        html += renderCell(getEl(num));
+      }
+    });
+  });
+
+  html += '</div>';
+  // ランタニド列
+  html += '<div class="mt-2" style="display:grid;grid-template-columns:repeat(18,52px);gap:2px;">';
+  html += '<div class="element-cell col-span-3 flex items-center justify-center text-xs text-gray-400">ランタニド</div>';
+  for(let i=0;i<3;i++) html += '<div class="element-cell"></div>';
+  lanRow.forEach(n => { html += renderCell(getEl(n)); });
+  html += '</div>';
+  // アクチニド列
+  html += '<div class="mt-1" style="display:grid;grid-template-columns:repeat(18,52px);gap:2px;">';
+  html += '<div class="element-cell col-span-3 flex items-center justify-center text-xs text-gray-400">アクチニド</div>';
+  for(let i=0;i<3;i++) html += '<div class="element-cell"></div>';
+  actRow.forEach(n => { html += renderCell(getEl(n)); });
+  html += '</div>';
+
+  container.innerHTML = html;
+}
+
+function renderCell(el) {
+  const color = typeColors[el.type] || '#6b7280';
+  let dimmed = '';
+  if (activeFilter && el.type !== activeFilter) dimmed = 'dimmed';
+  if (activeSearch) {
+    const s = activeSearch.toLowerCase();
+    const match = el.sym.toLowerCase().includes(s) || el.ja.includes(activeSearch) || String(el.n).includes(s);
+    if (!match) dimmed = 'dimmed';
+  }
+  return `<div class="element-cell rounded flex flex-col items-center justify-center ${dimmed}"
+    style="background:${color}22;border:1.5px solid ${color};"
+    onclick="showDetail(${el.n})" tabindex="0" aria-label="${escapeHtml(el.ja)}">
+    <div style="font-size:9px;color:#aaa;">${el.n}</div>
+    <div style="font-size:14px;font-weight:bold;color:${color};">${escapeHtml(el.sym)}</div>
+    <div style="font-size:8px;color:#ccc;max-width:48px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(el.ja)}</div>
+  </div>`;
+}
+
+function showDetail(n) {
+  const el = getEl(n);
+  document.getElementById('detailPanel').classList.remove('hidden');
+  document.getElementById('detailSymbol').textContent = el.sym;
+  document.getElementById('detailName').textContent = el.ja;
+  document.getElementById('detailCategory').textContent = typeNames[el.type] || el.type;
+  document.getElementById('detailNum').textContent = el.n;
+  document.getElementById('detailMass').textContent = el.mass;
+  document.getElementById('detailConfig').textContent = el.cfg;
+  document.getElementById('detailYear').textContent = el.yr;
+  document.getElementById('detailUse').textContent = el.use;
+}
+
+function filterByType(type) {
+  activeFilter = activeFilter === type ? null : type;
+  activeSearch = '';
+  document.getElementById('searchInput').value = '';
+  renderTable();
+}
+
+function clearFilter() {
+  activeFilter = null;
+  activeSearch = '';
+  document.getElementById('searchInput').value = '';
+  renderTable();
+}
+
+document.getElementById('searchInput').addEventListener('input', e => {
+  activeSearch = e.target.value.trim();
+  activeFilter = null;
+  renderTable();
+});
+
+renderTable();
+</script>
+</body>
+</html>
